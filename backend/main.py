@@ -7,7 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from api.auth import router as auth_router
+from api.auth import COOKIE_NAME, router as auth_router
 from api.routes import router
 from database.db import init_db
 from services.job_manager import job_manager
@@ -34,11 +34,14 @@ app = FastAPI(
     openapi_url=None,
 )
 
-allowed_origins = os.getenv("VEYRO_CORS_ORIGINS", "").split(",")
+allowed_origins = [o.strip() for o in os.getenv(
+    "VEYRO_CORS_ORIGINS",
+    "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173",
+).split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[o.strip() for o in allowed_origins if o.strip()],
-    allow_credentials=False,
+    allow_origins=allowed_origins,
+    allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
 )
@@ -51,15 +54,23 @@ async def authenticate_api(request: Request, call_next):
         secret = os.getenv("VEYRO_AUTH_SECRET", "")
         if len(secret) < 32:
             return JSONResponse(status_code=503, content={"detail": "Authentication is not configured."})
+        token = request.cookies.get(COOKIE_NAME)
         auth = request.headers.get("Authorization", "")
-        scheme, _, token = auth.partition(" ")
-        if scheme.lower() != "bearer" or not token:
+        if not token:
+            scheme, _, bearer = auth.partition(" ")
+            token = bearer if scheme.lower() == "bearer" else None
+        if not token:
             return JSONResponse(status_code=401, content={"detail": "Authentication required."})
         try:
-            claims = jwt.decode(token, secret, algorithms=["HS256"], issuer="veyro", options={"require": ["exp", "iat", "sub", "iss"]})
+            claims = jwt.decode(token, secret, algorithms=["HS256"], issuer="veyro",
+                                options={"require": ["exp", "iat", "sub", "iss"]})
             expected_email = os.getenv("VEYRO_ADMIN_EMAIL", "").strip().lower()
             if not claims.get("sub") or claims["sub"] != expected_email:
                 raise InvalidTokenError("Invalid account")
+            if request.cookies.get(COOKIE_NAME) and request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+                origin = request.headers.get("origin", "")
+                if origin not in allowed_origins:
+                    return JSONResponse(status_code=403, content={"detail": "Request origin is not allowed."})
             request.state.veyro_user = claims["sub"]
         except InvalidTokenError:
             return JSONResponse(status_code=401, content={"detail": "Session expired or invalid. Please sign in again."})
