@@ -226,44 +226,50 @@ async def upload_project_video(project_id: str, file: UploadFile = File(...)):
     safe_name = sanitize_filename(file.filename or "video.mp4")
     proj_upload_dir = UPLOAD_DIR / project_id
     proj_upload_dir.mkdir(parents=True, exist_ok=True)
-    dest_path = proj_upload_dir / safe_name
 
-    if not is_safe_storage_path(dest_path):
+    # Write to a unique staging file so a failed replacement never destroys
+    # the project's previously uploaded source.
+    upload_id = uuid.uuid4().hex
+    staging_path = proj_upload_dir / f".{upload_id}{Path(safe_name).suffix}"
+    dest_path = proj_upload_dir / f"{upload_id[:10]}_{safe_name}"
+    if not is_safe_storage_path(staging_path) or not is_safe_storage_path(dest_path):
         raise HTTPException(status_code=400, detail="Invalid upload path.")
-
-    # Remove old uploaded video if replacing
-    old_source = row["source_path"]
-    if old_source:
-        old_p = Path(old_source)
-        if old_p.exists() and is_safe_storage_path(old_p) and old_p != dest_path:
-            old_p.unlink(missing_ok=True)
 
     total_bytes = 0
     chunk_size = 1024 * 1024
     try:
-        with dest_path.open("wb") as out_f:
+        with staging_path.open("wb") as out_f:
             while True:
                 chunk = await file.read(chunk_size)
                 if not chunk:
                     break
                 total_bytes += len(chunk)
                 if total_bytes > MAX_UPLOAD_SIZE_BYTES:
-                    out_f.close()
-                    dest_path.unlink(missing_ok=True)
                     raise HTTPException(
                         status_code=413,
                         detail=f"File exceeds {MAX_UPLOAD_SIZE_MB} MB upload limit.",
                     )
                 out_f.write(chunk)
+    except Exception:
+        staging_path.unlink(missing_ok=True)
+        raise
     finally:
         await file.close()
 
     if total_bytes == 0:
-        dest_path.unlink(missing_ok=True)
+        staging_path.unlink(missing_ok=True)
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
 
-    meta = probe_video(dest_path)
-    thumb_path = THUMB_DIR / f"{project_id}_source.jpg"
+    meta = probe_video(staging_path)
+    if meta.duration_sec <= 0 or meta.width <= 0 or meta.height <= 0:
+        staging_path.unlink(missing_ok=True)
+        raise HTTPException(
+            status_code=400,
+            detail="The uploaded file could not be read as a valid video. Please try another file.",
+        )
+
+    staging_path.replace(dest_path)
+    thumb_path = THUMB_DIR / f"{project_id}_{upload_id}_source.jpg"
     thumb_ok = generate_thumbnail(
         dest_path, thumb_path, timestamp_sec=min(1.5, max(0.0, meta.duration_sec / 4))
     )
@@ -301,6 +307,14 @@ async def upload_project_video(project_id: str, file: UploadFile = File(...)):
         )
         conn.commit()
         updated = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+
+    # Only remove the previous files after the database points at the validated replacement.
+    for previous in (row["source_path"], row["thumbnail_path"]):
+        if previous:
+            previous_path = Path(previous)
+            if previous_path != dest_path and previous_path != thumb_path and previous_path.exists() and is_safe_storage_path(previous_path):
+                previous_path.unlink(missing_ok=True)
+
     return _serialize_project(updated, include_clips=True)
 
 
