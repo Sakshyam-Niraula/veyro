@@ -60,3 +60,28 @@ def test_highlight_selection_has_timeline_fallback_without_transcript():
     assert len(clips) == 3
     assert clips[0].start_sec == 0
     assert clips[-1].end_sec <= 90
+
+
+def test_auth_configuration_rejects_missing_or_weak_secrets(monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+    from api.auth import _settings
+
+    monkeypatch.delenv("VEYRO_AUTH_SECRET", raising=False)
+    monkeypatch.setenv("VEYRO_ADMIN_EMAIL", "owner@example.com")
+    monkeypatch.setenv("VEYRO_ADMIN_PASSWORD", "long-enough-password")
+    with pytest.raises(HTTPException) as error:
+        _settings()
+    assert error.value.status_code == 503
+
+
+def test_auth_configuration_accepts_strong_environment(monkeypatch):
+    from api.auth import _settings
+
+    monkeypatch.setenv("VEYRO_AUTH_SECRET", "x" * 48)
+    monkeypatch.setenv("VEYRO_ADMIN_EMAIL", "Owner@Example.com")
+    monkeypatch.setenv("VEYRO_ADMIN_PASSWORD", "long-enough-password")
+    secret, email, password = _settings()
+    assert len(secret) == 48
+    assert email == "owner@example.com"
+    assert password == "long-enough-password"
