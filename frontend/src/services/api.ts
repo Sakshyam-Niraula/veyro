@@ -13,7 +13,20 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     try { const data = await res.json(); if (data?.detail) message = String(data.detail); } catch { /* ignore */ }
     throw new Error(message);
   }
-  return res.json() as Promise<T>;
+  const data = await res.json();
+  const normalize = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(normalize);
+    if (value && typeof value === "object") {
+      return Object.fromEntries(Object.entries(value).map(([key, item]) => [
+        key,
+        key.endsWith("_url") && typeof item === "string" && item.startsWith("/")
+          ? `${API_BASE}${item}`
+          : normalize(item),
+      ]));
+    }
+    return value;
+  };
+  return normalize(data) as T;
 }
 
 export const api = {
@@ -29,7 +42,7 @@ export const api = {
   uploadVideo: (id:string,file:File,onProgress?:(n:number)=>void):Promise<ProjectItem> => new Promise((resolve,reject)=>{
     const xhr=new XMLHttpRequest();xhr.open("POST",`${API_BASE}/api/projects/${encodeURIComponent(id)}/upload`);xhr.withCredentials=true;
     xhr.upload.onprogress=e=>{if(e.lengthComputable&&onProgress)onProgress(Math.round(e.loaded/e.total*100));};
-    xhr.onload=()=>{if(xhr.status>=200&&xhr.status<300){try{resolve(JSON.parse(xhr.responseText) as ProjectItem);}catch{reject(new Error("Invalid server response after upload"));}}
+    xhr.onload=()=>{if(xhr.status>=200&&xhr.status<300){try{const parsed=JSON.parse(xhr.responseText) as ProjectItem;const normalize=(v:unknown):unknown=>Array.isArray(v)?v.map(normalize):v&&typeof v==="object"?Object.fromEntries(Object.entries(v).map(([k,x])=>[k,k.endsWith("_url")&&typeof x==="string"&&x.startsWith("/")?`${API_BASE}${x}`:normalize(x)])):v;resolve(normalize(parsed) as ProjectItem);}catch{reject(new Error("Invalid server response after upload"));}}
       else{try{const err=JSON.parse(xhr.responseText);if(xhr.status===401)window.dispatchEvent(new Event("veyro:unauthorized"));reject(new Error(err?.detail||`Upload failed (${xhr.status})`));}catch{reject(new Error(`Upload failed (${xhr.status})`));}}};
     xhr.onerror=()=>reject(new Error("Network error while uploading video"));const form=new FormData();form.append("file",file);xhr.send(form);
   }),
