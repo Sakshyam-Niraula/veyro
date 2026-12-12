@@ -1,8 +1,8 @@
 # VEYRO production deployment
 
-The frontend is a Vite SPA. The backend is a long-running Python/FastAPI worker requiring native FFmpeg/FFprobe, CPU/RAM for transcription, and persistent writable storage. Do not deploy the backend as a serverless function or to ephemeral storage.
+VEYRO's frontend is a Vite SPA. Its backend is a long-running Python/FastAPI worker requiring native FFmpeg/FFprobe, CPU/RAM for transcription, and persistent writable storage. Do not deploy the backend as a serverless function or to ephemeral storage.
 
-## Required backend environment
+## Backend environment
 
 Set these in the backend host's secret/environment settings. Never commit secrets to Git:
 
@@ -12,14 +12,24 @@ Set these in the backend host's secret/environment settings. Never commit secret
 - `VEYRO_ADMIN_PASSWORD`: unique password, at least 12 characters
 - `VEYRO_STORAGE_DIR=/data/storage`
 - `VEYRO_DB_PATH=/data/storage/veyro.db`
-- `VEYRO_CORS_ORIGINS=https://YOUR-FRONTEND-DOMAIN`
+- `VEYRO_CORS_ORIGINS=https://YOUR-PROJECT.pages.dev`
 - `VEYRO_MAX_UPLOAD_MB=500`
 
 Attach a persistent disk mounted at `/data`. Use one backend instance and one Uvicorn worker: the current processing queue is in-process and SQLite is single-instance. Back up the disk and database. HTTPS is mandatory.
 
-## Frontend
+## Cloudflare Pages frontend and same-origin API proxy
 
-Deploy `frontend` as a Vite project (Node 20), build with `npm ci && npm run build`, output `dist`. Set `VITE_API_BASE` to the HTTPS backend origin. Add the exact frontend origin to `VEYRO_CORS_ORIGINS`. Cross-origin sessions use Secure, HttpOnly cookies; wildcard CORS is not supported.
+The repository includes a Pages Function at `frontend/functions/api/[[path]].ts`. It forwards `/api/*` requests to the Python backend and relays the HttpOnly session cookie through the Pages hostname. This avoids relying on third-party cookies between unrelated frontend/backend domains.
+
+Create a Pages project connected to `Sakshyam-Niraula/veyro` with:
+
+- Root directory: `frontend`
+- Build command: `npm ci && npm run build`
+- Build output: `dist`
+- Node.js: 20
+- Runtime environment variable: `VEYRO_BACKEND_URL=https://YOUR-BACKEND-HOST`
+
+Keep `VITE_API_BASE` empty so the frontend uses the same-origin `/api` proxy. Configure the backend's `VEYRO_CORS_ORIGINS` with the exact Pages production origin. Pages Functions source must remain in the project root's `functions/` directory (not inside `dist/`); `public/_routes.json` limits Function invocations to `/api/*`.
 
 ## Security model
 
@@ -31,4 +41,4 @@ The backend must run as a container with FFmpeg/FFprobe and persistent disk. Do 
 
 ## Local container
 
-Create an untracked `.env` file with the required secrets before running Docker Compose.
+Create an untracked `.env` file based on `.env.example` with the required secrets before running Docker Compose.
