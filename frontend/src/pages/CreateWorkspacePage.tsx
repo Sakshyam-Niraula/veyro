@@ -323,6 +323,7 @@ export function CreateWorkspacePage() {
             {project?.source_url && (
               <div className="overflow-hidden rounded-xl border border-white/10 bg-[#090C18]">
                 <video
+                  crossOrigin="use-credentials"
                   controls
                   preload="metadata"
                   poster={project.thumbnail_url || undefined}
