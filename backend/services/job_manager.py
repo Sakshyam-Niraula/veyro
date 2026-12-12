@@ -77,6 +77,31 @@ class JobManager:
         self._executor.submit(self._run_job, project_id)
         return True
 
+    def recover_interrupted_jobs(self) -> int:
+        """Mark in-memory jobs interrupted by a process restart as failed and retryable."""
+        with get_connection() as conn:
+            rows = conn.execute(
+                "SELECT id FROM projects WHERE status IN ('queued', 'processing')"
+            ).fetchall()
+            if not rows:
+                return 0
+            now = _now_iso()
+            conn.execute(
+                """
+                UPDATE projects
+                SET status = 'failed',
+                    progress = 0,
+                    stage = 'Processing interrupted',
+                    error_message = 'The backend restarted before this job finished. Please start processing again.',
+                    processing_mode = 'interrupted',
+                    updated_at = ?
+                WHERE status IN ('queued', 'processing')
+                """,
+                (now,),
+            )
+            conn.commit()
+        return len(rows)
+
     def _update_project(self, project_id: str, **fields) -> None:
         if not fields:
             return
