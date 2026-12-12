@@ -1,0 +1,21 @@
+services:
+  veyro-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: veyro-api
+    ports:
+      - "8000:8000"
+    environment:
+      VEYRO_STORAGE_DIR: /data/storage
+      VEYRO_DB_PATH: /data/storage/veyro.db
+      VEYRO_MAX_UPLOAD_MB: ${VEYRO_MAX_UPLOAD_MB:-500}
+      VEYRO_WHISPER_MODEL: ${VEYRO_WHISPER_MODEL:-tiny}
+      VEYRO_CORS_ORIGINS: ${VEYRO_CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+      HF_HOME: /data/huggingface
+    volumes:
+      - veyro-data:/data
+    restart: unless-stopped
+
+volumes:
+  veyro-data:
