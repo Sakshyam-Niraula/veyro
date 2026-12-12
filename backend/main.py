@@ -6,11 +6,13 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from api.routes import router
 from database.db import init_db
+from services.job_manager import job_manager
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
+    job_manager.recover_interrupted_jobs()
     yield
 
 
