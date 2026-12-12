@@ -7,6 +7,10 @@ services:
     ports:
       - "8000:8000"
     environment:
+      VEYRO_ENV: ${VEYRO_ENV:-production}
+      VEYRO_AUTH_SECRET: ${VEYRO_AUTH_SECRET:?Set a unique VEYRO_AUTH_SECRET in .env}
+      VEYRO_ADMIN_EMAIL: ${VEYRO_ADMIN_EMAIL:?Set VEYRO_ADMIN_EMAIL in .env}
+      VEYRO_ADMIN_PASSWORD: ${VEYRO_ADMIN_PASSWORD:?Set VEYRO_ADMIN_PASSWORD in .env}
       VEYRO_STORAGE_DIR: /data/storage
       VEYRO_DB_PATH: /data/storage/veyro.db
       VEYRO_MAX_UPLOAD_MB: ${VEYRO_MAX_UPLOAD_MB:-500}
