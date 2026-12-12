@@ -19,8 +19,11 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(
     title="VEYRO Studio API",
     description="Local AI-assisted creative production studio backend",
-    version="1.1.0",
+    version="1.2.0",
     lifespan=lifespan,
+    docs_url=None if os.getenv("VEYRO_ENV", "development").lower() == "production" else "/docs",
+    redoc_url=None if os.getenv("VEYRO_ENV", "development").lower() == "production" else "/redoc",
+    openapi_url=None if os.getenv("VEYRO_ENV", "development").lower() == "production" else "/openapi.json",
 )
 
 allowed_origins = os.getenv(
@@ -35,6 +38,19 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+@app.middleware("http")
+async def security_headers(request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    response.headers["Cache-Control"] = "no-store"
+    if os.getenv("VEYRO_ENV", "development").lower() == "production":
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    return response
+
 
 app.include_router(router)
 
