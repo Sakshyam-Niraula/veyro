@@ -31,6 +31,7 @@ export function ProjectCard({ project, onDelete }: ProjectCardProps) {
         <div className="relative mb-3.5 aspect-video w-full overflow-hidden rounded-xl border border-white/10 bg-[#0D1020]">
           {project.thumbnail_url ? (
             <img
+              crossOrigin="use-credentials"
               src={project.thumbnail_url}
               alt={project.title}
               className="h-full w-full object-cover transition duration-300 hover:scale-105"
