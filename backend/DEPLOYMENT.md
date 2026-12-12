@@ -1,44 +1,34 @@
-# VEYRO API deployment
+# VEYRO production deployment
 
-## Runtime
+VEYRO's frontend is a Vite SPA. Its backend is a long-running Python/FastAPI worker that requires native FFmpeg/FFprobe, CPU/RAM for transcription, and persistent writable storage. Do not deploy the backend as a serverless function or to ephemeral storage.
 
-The API requires a normal Linux container with Python 3.11, FFmpeg and FFprobe. The repository Dockerfile installs these dependencies and runs Uvicorn with one worker.
+## Required backend environment
 
-The API uses an in-memory job queue, so do not increase the worker count or run multiple replicas without first moving jobs to a shared queue. SQLite and uploaded/generated media must live on persistent storage.
+Set these values in the backend host's secret/environment settings. Never commit them to Git:
 
-## Persistent storage
-
-Mount a durable volume at `/data`. The container stores the SQLite database, uploads, rendered clips, thumbnails and downloaded Whisper model cache there.
-
-Do not use ephemeral container filesystems for a real deployment. Losing the volume loses project records and media.
-
-## Environment
-
+- `VEYRO_ENV=production`
+- `VEYRO_AUTH_SECRET`: a unique random secret of at least 32 characters (generate with `python -c "import secrets; print(secrets.token_urlsafe(48))"`)
+- `VEYRO_ADMIN_EMAIL`: the one administrator's sign-in email
+- `VEYRO_ADMIN_PASSWORD`: a unique password of at least 12 characters
 - `VEYRO_STORAGE_DIR=/data/storage`
 - `VEYRO_DB_PATH=/data/storage/veyro.db`
+- `VEYRO_CORS_ORIGINS=https://YOUR-FRONTEND-DOMAIN`
 - `VEYRO_MAX_UPLOAD_MB=500`
-- `VEYRO_WHISPER_MODEL=tiny`
-- `VEYRO_CORS_ORIGINS=https://YOUR-PAGES-DOMAIN.pages.dev`
-- `HF_HOME=/data/huggingface`
 
-Set CORS to the exact deployed frontend origin(s); do not use a wildcard for a credentialed deployment.
+Attach a persistent disk mounted at `/data`. Use one backend instance and one Uvicorn worker: the current processing queue is in-process and SQLite is single-instance. Back up the persistent disk and database. HTTPS is mandatory.
 
-## Local container test
+## Frontend
 
-From the repository root:
+Deploy the `frontend` directory as a Vite project (Node 20), build with `npm ci && npm run build`, output `dist`. Set `VITE_API_BASE` to the HTTPS backend origin. Add the exact frontend origin to `VEYRO_CORS_ORIGINS` on the backend.
 
-```bash
-docker compose up --build
-```
+## Security model
 
-Then check `http://localhost:8000/api/health` and `http://localhost:8000/docs`.
+This release uses a single-owner administrator account. Public sign-up is intentionally disabled. Every API route except health and login requires a signed 24-hour bearer session. The API applies login attempt throttling per process. Do not use this configuration as a multi-tenant public SaaS; multi-user accounts, per-user quotas and isolated storage require a separate ownership model and durable job queue.
 
-## Important launch security limitation
+## Operational constraints
 
-The current API has no user authentication or per-user project authorization. Project IDs are not a substitute for access control. Do not expose this API publicly or connect it to a public frontend with real user uploads until authentication, authorization, request rate limits, upload quotas and abuse controls are implemented.
+The backend must run as a container with FFmpeg/FFprobe and persistent disk. Do not scale horizontally or increase Uvicorn workers until the job queue and storage are moved to shared durable services. Set host-level request/body limits and rate limits, monitor disk space, and test a full upload/transcription/render/download cycle before accepting real users.
 
-The processing queue is in-memory and single-process. A restart interrupts active jobs; VEYRO marks those jobs failed at startup so users can retry. A durable queue is needed before running multiple replicas or promising reliable long-running processing.
+## Local container
 
-## Hosting requirements
-
-This backend needs native FFmpeg/FFprobe subprocesses, local writable storage and a persistent volume. A static frontend hosting product alone cannot run it. Choose a container host that explicitly supports persistent disks and long-running processes, and verify its free-tier limits before relying on it.
+Use Docker Compose with a persistent volume. Configure the required secrets in a local untracked `.env` file before starting.
