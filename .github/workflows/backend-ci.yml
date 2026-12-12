@@ -43,6 +43,11 @@ jobs:
       - name: Compile Python modules
         run: python -m compileall -q .
 
+      - name: Run unit tests
+        run: |
+          pip install pytest
+          pytest -q
+
       - name: Import FastAPI application
         env:
           VEYRO_STORAGE_DIR: /tmp/veyro-ci/storage
