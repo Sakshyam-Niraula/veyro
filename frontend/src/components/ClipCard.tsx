@@ -34,6 +34,7 @@ export function ClipCard({ clip, aspectRatio }: ClipCardProps) {
         className={`relative mx-auto w-full max-w-[280px] overflow-hidden rounded-xl border border-white/10 bg-[#0A0D1A] ${aspectClass}`}
       >
         <video
+          crossOrigin="use-credentials"
           controls
           preload="metadata"
           poster={clip.thumbnail_url || undefined}
