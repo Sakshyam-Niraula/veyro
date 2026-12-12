@@ -74,14 +74,12 @@ def health_check():
         db_ok = False
 
     return {
-        "status": "ok" if db_ok else "degraded",
+        "status": "ok" if db_ok and ffmpeg.get("available") and whisper.get("installed") else "degraded",
         "service": "VEYRO Studio Backend",
         "database": "connected" if db_ok else "error",
-        "project_count": project_count,
-        "ffmpeg": ffmpeg,
-        "whisper": whisper,
+        "ffmpeg": {"available": bool(ffmpeg.get("available"))},
+        "whisper": {"installed": bool(whisper.get("installed"))},
         "max_upload_mb": MAX_UPLOAD_SIZE_MB,
-        "storage_dir": str(STORAGE_DIR),
     }
 
 
